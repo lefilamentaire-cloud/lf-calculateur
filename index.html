@@ -56,7 +56,9 @@ details summary{cursor:pointer;font:600 15px 'Inter Tight',sans-serif;min-height
   <input id="url" type="url" inputmode="url" placeholder="Colle un lien MakerWorld, Printables, Cults3D, Thingiverse">
   <div class="src" id="src">Le nom du modèle est repris du lien.</div>
   <div class="row"><a class="btn" id="open" href="#" hidden>Ouvrir la page du modèle</a></div>
-  <p class="note">Ces sites bloquent la lecture automatique depuis une autre page : relève les grammes et le temps sur la page (MakerWorld les affiche par profil), puis saisis-les ici.</p>
+  <div class="row"><label class="btn primary" style="margin:0">Lire une capture<input id="shot" type="file" accept="image/*" hidden></label></div>
+  <div id="shotMsg"></div>
+  <p class="note">Ces sites bloquent la lecture automatique depuis une autre page : relève les grammes et le temps sur la page (MakerWorld les affiche par profil), ou fais une capture de la page (recadrée sur le poids et le temps) et appuie sur « Lire une capture ». La lecture se fait sur ton téléphone.</p>
 </section>
 
 <section class="card price" aria-live="polite">
@@ -170,6 +172,33 @@ document.querySelectorAll('input:not([type=file]),select').forEach(e=>e.addEvent
 $('url').addEventListener('input',parseLink);
 $('reset').addEventListener('click',()=>{KEEP.forEach(k=>$(k).value=DEF[k]);calc()});
 
+// Screenshot read on the phone (Tesseract OCR, downloaded once then kept offline).
+function loadOcr(){return window.Tesseract?Promise.resolve():new Promise((ok,ko)=>{const t=document.createElement('script');
+  t.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';t.onload=ok;t.onerror=ko;document.head.append(t)})}
+function readNumbers(txt){
+  const t=txt.replace(/,/g,'.');
+  const w=[...t.matchAll(/(\d+(?:\.\d+)?)\s*(kg|g)(?![a-z])/gi)].map(m=>+m[1]*(m[2].toLowerCase()==='kg'?1000:1)).filter(v=>v>0&&v<20000);
+  let min=null,m;
+  if(m=t.match(/(\d+)\s*h(?:ours?)?\s*(\d+)\s*m/i))min=+m[1]*60+ +m[2];
+  else if(m=t.match(/(\d+(?:\.\d+)?)\s*h(?:ours?|r)?(?![a-z])/i))min=Math.round(+m[1]*60);
+  else if(m=t.match(/(\d+)\s*min/i))min=+m[1];
+  const mat=(t.match(/(?:^|[^a-z])(PETG|TPU|ABS|ASA|PLA)(?![a-z])/i)||[])[1];
+  return {w,min,mat:mat&&mat.toUpperCase()};
+}
+$('shot').addEventListener('change',async ev=>{
+  const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  const msg=$('shotMsg');msg.textContent='Préparation de la lecture (la première fois : téléchargement de quelques Mo)…';
+  try{
+    await loadOcr();
+    const r=await Tesseract.recognize(f,'eng',{logger:p=>{if(p.status==='recognizing text')msg.textContent='Lecture… '+Math.round(p.progress*100)+' %'}});
+    const {w,min,mat}=readNumbers(r.data.text),got=[];
+    if(w.length){$('grams').value=w[0];got.push(w[0]+' g'+(w.length>1?' (autres poids vus : '+w.slice(1,4).join(', ')+' g)':''))}
+    if(min){$('h').value=Math.floor(min/60);$('m').value=min%60;got.push(Math.floor(min/60)+' h '+min%60+' min')}
+    if(mat){$('mat').value=mat;got.push(mat)}
+    msg.textContent=got.length?'Lu : '+got.join(' · ')+'. Vérifie, surtout si c’est le poids de tout le plateau.':'Aucun poids ni temps trouvé : recadre la capture sur ces chiffres, ou saisis à la main.';
+    calc();
+  }catch(e){msg.textContent='Lecture impossible (connexion nécessaire la première fois) : saisis à la main.'}
+});
 calc();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
